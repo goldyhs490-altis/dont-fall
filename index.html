@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Funny 3D Mario Style Platformer (Easier)</title>
+    <style>
+        body { 
+            margin: 0; 
+            overflow: hidden; 
+            background-color: #3f7b9c; 
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            position: relative;
+        } 
+        canvas { 
+            display: block; 
+            background-color: #87ceeb; 
+            box-shadow: 0 0 20px rgba(0, 0, 0, 0.5); 
+        }
+        
+        /* On-Screen Controls */
+        .controls { 
+            position: absolute; 
+            bottom: 20px; 
+            left: 20px; 
+            z-index: 10;
+            user-select: none; 
+        }
+        .controls button {
+            padding: 15px 25px;
+            font-size: 18px;
+            margin: 5px;
+            cursor: pointer;
+            border-radius: 8px;
+            background-color: #e6b800; 
+            border: 3px solid #b38f00;
+            color: white;
+            font-weight: bold;
+            box-shadow: 2px 2px 5px rgba(0,0,0,0.5);
+        }
+        #jumpButton {
+            position: absolute;
+            bottom: 20px; 
+            right: 20px;
+            padding: 25px 35px; 
+        }
+
+        /* Game Over Screen Styling */
+        #gameOverScreen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.8);
+            color: white;
+            display: none; 
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            font-family: 'Comic Sans MS', cursive, sans-serif; 
+            z-index: 20;
+        }
+        #gameOverScreen h2 {
+            font-size: 60px;
+            color: yellow;
+            text-shadow: 4px 4px 0px red; 
+        }
+        #restartButton {
+            padding: 15px 40px;
+            font-size: 28px;
+            cursor: pointer;
+            background-color: red;
+            border: 4px solid white;
+            color: white;
+            border-radius: 10px;
+            margin-top: 20px;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="gameCanvas" width="800" height="400"></canvas>
+
+    <div id="gameOverScreen">
+        <h2>GAME OVER! <br> (Oopsie!)</h2>
+        <button id="restartButton">Try Again (Don't Fall!)</button>
+    </div>
+
+    <audio id="backgroundMusic" loop>
+        <source src="funny-cartoon-sound-397415.mp3" type="audio/mpeg"> 
+    </audio>
+    <audio id="deathSound">
+        <source src="male-scream-95807.mp3" type="audio/mpeg"> 
+    </audio>
+
+    <div class="controls">
+        <button id="moveLeft"> &lt; </button>
+        <button id="moveRight"> &gt; </button>
+    </div>
+    <button id="jumpButton"> JUMP </button>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const music = document.getElementById('backgroundMusic');
+        const scream = document.getElementById('deathSound');
+        const gameOverScreen = document.getElementById('gameOverScreen');
+        const restartButton = document.getElementById('restartButton');
+
+        // --- Game Constants (Changes for Easier Gameplay) ---
+        const GRAVITY = 0.8;
+        const JUMP_POWER = -18; // Increased jump power for easier clearance
+        const PLAYER_SPEED = 5;
+        const SCROLL_THRESHOLD = canvas.width / 2;
+        
+        // Decreased gap range for easier jumps
+        const PLATFORM_MIN_GAP = 50;  
+        const PLATFORM_MAX_GAP = 150; 
+        // Increased platform size range
+        const PLATFORM_MIN_WIDTH = 100;
+
+        let isGameOver = false;
+        let player = {};
+        let platforms = [];
+        let score = 0;
+        let scrollOffset = 0; 
+        let keys = { left: false, right: false, jump: false };
+
+        // --- A. Game Initialization & Reset ---
+
+        function initGame() {
+            player = { 
+                x: 50, 
+                y: canvas.height - 50, 
+                width: 30, 
+                height: 30, 
+                vy: 0, 
+                isJumping: false,
+                isGrounded: false 
+            };
+            platforms = [];
+            score = 0;
+            scrollOffset = 0;
+            isGameOver = false;
+            gameOverScreen.style.display = 'none';
+
+            generateInitialPlatforms();
+
+            if (!lastTime) {
+                window.requestAnimationFrame(gameLoop);
+            }
+        }
+
+        function generateInitialPlatforms() {
+            // 1. SAFE STARTING PLATFORM 
+            platforms.push({ 
+                x: 0, 
+                y: canvas.height - 70, 
+                width: 300, 
+                height: 70 
+            });
+            
+            // 2. Generate initial floating platforms
+            let lastX = 350; 
+            for (let i = 0; i < 7; i++) {
+                const platformWidth = PLATFORM_MIN_WIDTH + Math.random() * 50; // Use new min width
+                const platformHeight = 20 + Math.random() * 50;
+                
+                // Gap based on new min/max values
+                const gap = PLATFORM_MIN_GAP + Math.random() * (PLATFORM_MAX_GAP - PLATFORM_MIN_GAP);
+                const platformX = lastX + gap;
+
+                const minY = canvas.height - 150;
+                const maxY = canvas.height - 70;
+                let platformY = minY + Math.random() * (maxY - minY);
+                
+                // Keep height change reasonable
+                if (platforms.length > 0) {
+                    const prevY = platforms[platforms.length - 1].y;
+                    platformY = Math.min(Math.max(platformY, prevY - 60), prevY + 60);
+                }
+
+                platforms.push({ x: platformX, y: platformY, width: platformWidth, height: platformHeight });
+                lastX = platformX + platformWidth;
+            }
+        }
+
+        // --- B. Control Setup (No change needed here) ---
+
+        document.addEventListener('keydown', (e) => {
+            if (isGameOver) return;
+            if (e.key === 'a' || e.key === 'A' || e.key === 'ArrowLeft') keys.left = true;
+            if (e.key === 'd' || e.key === 'D' || e.key === 'ArrowRight') keys.right = true;
+            if (e.key === ' ' && player.isGrounded) keys.jump = true;
+            if (music.paused) music.play().catch(e => {});
+        });
+
+        document.addEventListener('keyup', (e) => {
+            if (e.key === 'a' || e.key === 'A' || e.key === 'ArrowLeft') keys.left = false;
+            if (e.key === 'd' || e.key === 'D' || e.key === 'ArrowRight') keys.right = false;
+            if (e.key === ' ') keys.jump = false;
+        });
+
+        const setupControlEvents = (btn, action) => {
+            const startEvent = (e) => {
+                e.preventDefault();
+                if (isGameOver) return;
+                keys[action] = true;
+                if (action === 'jump' && !player.isGrounded) keys.jump = false; 
+                if (music.paused) music.play().catch(e => {});
+            };
+            const endEvent = (e) => {
+                e.preventDefault();
+                keys[action] = false;
+            };
+
+            btn.addEventListener('mousedown', startEvent);
+            btn.addEventListener('touchstart', startEvent);
+            btn.addEventListener('mouseup', endEvent);
+            btn.addEventListener('touchend', endEvent);
+            btn.addEventListener('mouseout', endEvent);
+        };
+
+        setupControlEvents(document.getElementById('moveLeft'), 'left');
+        setupControlEvents(document.getElementById('moveRight'), 'right');
+        setupControlEvents(document.getElementById('jumpButton'), 'jump'); 
+        restartButton.addEventListener('click', initGame);
+
+
+        // --- C. Game Logic (Update) ---
+
+        function update() {
+            if (isGameOver) return;
+
+            // 1. Player Jump and Gravity
+            if (keys.jump && player.isGrounded) {
+                player.vy = JUMP_POWER;
+                player.isGrounded = false;
+                keys.jump = false;
+            }
+            player.vy += GRAVITY;
+            player.y += player.vy;
+            player.isGrounded = false; 
+
+            // 2. Horizontal Movement and World Scrolling
+            let dx = 0;
+            if (keys.left) dx -= PLAYER_SPEED;
+            if (keys.right) dx += PLAYER_SPEED;
+
+            if (dx > 0) { 
+                if (player.x < SCROLL_THRESHOLD) {
+                    player.x += dx; 
+                } else {
+                    platforms.forEach(p => p.x -= dx);
+                    scrollOffset += dx;
+                }
+            } else if (dx < 0) { 
+                if (player.x > canvas.width * 0.2 || scrollOffset === 0) {
+                    player.x += dx; 
+                }
+                
+                if (player.x < canvas.width * 0.2 && scrollOffset > 0) {
+                    platforms.forEach(p => p.x -= dx); 
+                    scrollOffset += dx; 
+                }
+            }
+
+            if (player.x < 0) player.x = 0;
+            if (player.x + player.width > canvas.width) player.x = canvas.width - player.width;
+
+
+            // 3. Platform Generation and Removal
+            if (platforms.length > 0 && platforms[0].x + platforms[0].width < -100) {
+                platforms.shift(); 
+                score++;
+
+                const lastPlatform = platforms[platforms.length - 1];
+                const platformWidth = PLATFORM_MIN_WIDTH + Math.random() * 50; // Use new min width
+                const platformHeight = 20 + Math.random() * 50;
+                
+                const gap = PLATFORM_MIN_GAP + Math.random() * (PLATFORM_MAX_GAP - PLATFORM_MIN_GAP); // Use new gap
+                const platformX = lastPlatform.x + lastPlatform.width + gap;
+
+                const minY = canvas.height - 150;
+                const maxY = canvas.height - 70;
+                let platformY = minY + Math.random() * (maxY - minY);
+                
+                const prevY = lastPlatform.y;
+                platformY = Math.min(Math.max(platformY, prevY - 60), prevY + 60);
+
+                platforms.push({ x: platformX, y: platformY, width: platformWidth, height: platformHeight });
+            }
+
+            // 4. REAL-TIME COLLISION DETECTION
+            for (let i = 0; i < platforms.length; i++) {
+                const p = platforms[i];
+                
+                const horizontalOverlap = player.x < p.x + p.width && player.x + player.width > p.x;
+                
+                if (horizontalOverlap) {
+                    
+                    // Collision from above (Landing on the platform)
+                    if (player.vy >= 0 && 
+                        player.y + player.height > p.y && 
+                        player.y + player.height < p.y + p.height) 
+                    {
+                        // LANDING: Snap player to platform, stop fall
+                        player.y = p.y - player.height; 
+                        player.vy = 0;
+                        player.isGrounded = true;
+                        break; 
+                    }
+                    
+                    // Collision from bottom (Hitting a block from underneath)
+                    if (player.vy < 0 && 
+                        player.y < p.y + p.height && 
+                        player.y + player.height > p.y + p.height) 
+                    {
+                        // BONK: Stop upward velocity
+                        player.vy = 0;
+                        player.y = p.y + p.height; 
+                        break;
+                    }
+                }
+            }
+
+            // 5. Death Condition (Falling into the Pit)
+            if (player.y > canvas.height) { 
+                endGame();
+            }
+        }
+        
+        // --- D. Game Over Logic (No change) ---
+        
+        function endGame() {
+            isGameOver = true;
+            music.pause();
+            scream.currentTime = 0; 
+            scream.play();
+            gameOverScreen.style.display = 'flex';
+        }
+
+        // --- E. Drawing (Render with 3D-like Effects) (No change) ---
+
+        function drawPlatform(p) {
+            const depth = 5;
+            ctx.fillStyle = '#654321'; 
+            ctx.fillRect(p.x, p.y + depth, p.width, p.height - depth);
+            
+            ctx.fillStyle = '#00AA00'; 
+            ctx.fillRect(p.x, p.y, p.width, depth * 2);
+
+            ctx.fillStyle = '#009900'; 
+            ctx.fillRect(p.x, p.y + depth, p.width, depth);
+
+            ctx.fillStyle = '#3c2b1f'; 
+            ctx.fillRect(p.x, p.y + p.height - depth, p.width, depth);
+        }
+
+        function draw() {
+            ctx.fillStyle = '#87ceeb';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            platforms.forEach(drawPlatform);
+            
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+            ctx.beginPath();
+            const shadowY = canvas.height - 30;
+            ctx.ellipse(player.x + player.width / 2, Math.min(shadowY, player.y + player.height), player.width / 2, 5, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = 'red'; 
+            ctx.beginPath();
+            ctx.arc(player.x + player.width / 2, player.y + player.height / 2, player.width / 2, 0, Math.PI * 2);
+            ctx.fill();
+            
+            ctx.fillStyle = 'white';
+            ctx.beginPath();
+            ctx.arc(player.x + player.width / 2 - 5, player.y + player.height / 2 - 5, player.width / 4, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = 'black';
+            ctx.font = '24px Arial';
+            ctx.fillText('SCORE: ' + score, 10, 30);
+        }
+
+        // --- F. Main Game Loop ---
+
+        let lastTime = 0;
+        function gameLoop(timestamp) {
+            if (!isGameOver) {
+                update();
+                draw();
+                window.requestAnimationFrame(gameLoop);
+            }
+        }
+        
+        // --- G. Start Game ---
+        initGame(); 
+    </script> 
+</body>
+</html>
